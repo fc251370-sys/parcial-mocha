@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chirper</title>
+  <style>
+    body { font-family: sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; }
+    form { display: flex; flex-direction: column; gap: .5rem; }
+    input, button { padding: .5rem; }
+    .fila { display: flex; gap: .5rem; }
+    .fila button { flex: 1; }
+    ul { padding: 0; }
+    li { list-style: none; border: 1px solid #ddd; border-radius: 6px; padding: .6rem; margin: .5rem 0; }
+    .meta { color: #666; font-size: .8rem; }
+    .acciones { margin-top: .4rem; display: flex; gap: .4rem; }
+    #msg { color: #b00020; min-height: 1.2rem; }
+    #topbar { display: flex; justify-content: space-between; align-items: center; }
+    .oculto { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Chirper 🐦</h1>
+  <p id="msg"></p>
+
+  <!-- Visible si NO hay sesión -->
+  <section id="auth" class="oculto">
+    <form id="authForm">
+      <input id="username" placeholder="Usuario" maxlength="30" required>
+      <input id="password" type="password" placeholder="Contraseña" required>
+      <div class="fila">
+        <button type="submit">Iniciar sesión</button>
+        <button type="button" id="btnRegistro">Registrarme</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Visible si hay sesión -->
+  <section id="app" class="oculto">
+    <div id="topbar">
+      <span>Hola, <strong id="nombre"></strong></span>
+      <button id="btnLogout">Cerrar sesión</button>
+    </div>
+    <br>
+    <form id="chirpForm">
+      <input id="text" maxlength="280" placeholder="¿Qué estás pensando?" required>
+      <button>Chirpear</button>
+    </form>
+  </section>
+
+  <ul id="lista"></ul>
+
+  <script>
+    let me = null;
+
+    const $ = (id) => document.getElementById(id);
+    const msg = (t = '') => ($('msg').textContent = t);
+
+    async function api(url, method = 'GET', body) {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = res.status === 204 ? null : await res.json().catch(() => null);
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    function pintarSesion() {
+      $('auth').classList.toggle('oculto', !!me);
+      $('app').classList.toggle('oculto', !me);
+      if (me) $('nombre').textContent = me.username;
+    }
+
+    async function cargarChirps() {
+  const { data: chirps } = await api('/api/chirps');
+  $('lista').innerHTML = '';
+
+  chirps.forEach((c) => {
+    const li = document.createElement('li');
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `@${c.username} · ${new Date(c.created_at).toLocaleString('es-SV')}`;
+
+    const texto = document.createElement('div');
+    texto.textContent = c.text;
+
+    li.append(meta, texto);
+
+    // Botones solo si el chirp es mío
+    if (me && me.id === c.user_id) {
+      const acciones = document.createElement('div');
+      acciones.className = 'acciones';
+
+      const btnEditar = document.createElement('button');
+      btnEditar.textContent = 'Editar';
+      btnEditar.onclick = () => {
+        // Cambia el texto por un campo editable
+        const input = document.createElement('input');
+        input.value = c.text;
+        input.maxLength = 280;
+        input.style.width = '100%';
+
+        const btnGuardar = document.createElement('button');
+        btnGuardar.textContent = 'Guardar';
+        btnGuardar.onclick = async () => {
+          msg();
+          const r = await api('/api/chirps/' + c.id, 'PUT', { text: input.value });
+          if (!r.ok) return msg(r.data?.error || 'No se pudo editar (código ' + r.status + ')');
+          cargarChirps();
+        };
+
+        const btnCancelar = document.createElement('button');
+        btnCancelar.textContent = 'Cancelar';
+        btnCancelar.onclick = cargarChirps;
+
+        texto.replaceWith(input);
+        acciones.replaceChildren(btnGuardar, btnCancelar);
+        input.focus();
+      };
+
+      const btnBorrar = document.createElement('button');
+      btnBorrar.textContent = 'Borrar';
+      let confirmando = false;
+      btnBorrar.onclick = async () => {
+        if (!confirmando) {
+          confirmando = true;
+          btnBorrar.textContent = '¿Seguro?';
+          return;
+        }
+        const r = await api('/api/chirps/' + c.id, 'DELETE');
+        if (!r.ok) msg(r.data?.error || 'No se pudo borrar');
+        cargarChirps();
+      };
+
+      acciones.append(btnEditar, btnBorrar);
+      li.append(acciones);
+    }
+
+    $('lista').append(li);
+  });
+}
+
+    async function autenticar(ruta) {
+      msg();
+      const r = await api('/api/auth/' + ruta, 'POST', {
+        username: $('username').value,
+        password: $('password').value,
+      });
+      if (!r.ok) return msg(r.data?.error || 'Error');
+      me = r.data;
+      $('password').value = '';
+      pintarSesion();
+      cargarChirps();
+    }
+
+    $('authForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      autenticar('login');
+    });
+    $('btnRegistro').addEventListener('click', () => autenticar('register'));
+
+    $('btnLogout').addEventListener('click', async () => {
+      await api('/api/auth/logout', 'POST');
+      me = null;
+      pintarSesion();
+      cargarChirps();
+    });
+
+    $('chirpForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      msg();
+      const r = await api('/api/chirps', 'POST', { text: $('text').value });
+      if (!r.ok) return msg(r.data?.error);
+      $('text').value = '';
+      cargarChirps();
+    });
+
+    (async function iniciar() {
+      const r = await api('/api/auth/me');
+      me = r.ok ? r.data : null;
+      pintarSesion();
+      cargarChirps();
+    })();
+  </script>
+</body>
+</html>

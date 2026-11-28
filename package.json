@@ -1,0 +1,22 @@
+{
+  "name": "practica-mocha-chirper",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "mocha"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "chai": "^6.3.0",
+    "mocha": "^12.0.3",
+    "supertest": "^7.3.2"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
